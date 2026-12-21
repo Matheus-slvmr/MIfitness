@@ -15,22 +15,53 @@ type ViaCepResponse = {
   uf?: string
 }
 
-async function lookupViaCep(zip: string): Promise<string | null> {
+type ViaCepResult = {
+  address: string | null
+  city: string | null
+  uf: string | null
+}
+
+function normalizeText(value: string): string {
+  return value
+    .trim()
+    .toLocaleLowerCase('pt-BR')
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+}
+
+function isItapurangaGo(zip: string, cepInfo: ViaCepResult): boolean {
+  if (zip.startsWith('76680')) return true
+  if (
+    cepInfo.city &&
+    cepInfo.uf &&
+    normalizeText(cepInfo.city) === 'itapuranga' &&
+    normalizeText(cepInfo.uf) === 'go'
+  ) {
+    return true
+  }
+  return false
+}
+
+async function lookupViaCep(zip: string): Promise<ViaCepResult> {
   try {
     const res = await fetch(`https://viacep.com.br/ws/${zip}/json/`, {
       signal: AbortSignal.timeout(5000),
     })
-    if (!res.ok) return null
+    if (!res.ok) return { address: null, city: null, uf: null }
     const data = (await res.json()) as ViaCepResponse
-    if (data.erro) return null
+    if (data.erro) return { address: null, city: null, uf: null }
     const parts = [
       data.logradouro,
       data.bairro,
       data.localidade && data.uf ? `${data.localidade}/${data.uf}` : data.localidade,
     ].filter(Boolean)
-    return parts.length ? parts.join(', ') : null
+    return {
+      address: parts.length ? parts.join(', ') : null,
+      city: data.localidade ?? null,
+      uf: data.uf ?? null,
+    }
   } catch {
-    return null
+    return { address: null, city: null, uf: null }
   }
 }
 
@@ -197,15 +228,32 @@ export async function POST(request: Request) {
       )
     }
 
-    const itemsCount = Math.max(1, Math.min(50, Math.floor(Number(body.itemsCount) || 1)))
+    const itemsCount = Math.max(
+      1,
+      Math.min(50, Math.floor(Number(body.itemsCount) || 1)),
+    )
     const subtotalCents = Math.max(0, Math.round(Number(body.subtotalCents) || 0))
 
-    const [settings, address] = await Promise.all([
+    const [settings, cepInfo] = await Promise.all([
       getStoreSettings(),
       lookupViaCep(destZip),
     ])
 
-    const originZip = (settings.originZip || '74000000').replace(/\D/g, '')
+    const localCityFree = isItapurangaGo(destZip, cepInfo)
+    const localOption: ShippingOption[] = localCityFree
+      ? [
+          {
+            id: 'local-itapuranga-go',
+            name: 'Entrega local — Itapuranga/GO',
+            company: 'MI Fitness',
+            priceCents: 0,
+            originalPriceCents: 0,
+            deliveryDays: 1,
+          },
+        ]
+      : []
+
+    const originZip = (settings.originZip || '76680000').replace(/\D/g, '')
     const weightKg = (itemsCount * (settings.itemWeightGrams || 300)) / 1000
     const declaredValue = subtotalCents / 100
 
@@ -214,43 +262,55 @@ export async function POST(request: Request) {
 
     if (!melhorEnvioToken && !frenetToken) {
       return Response.json({
-        address,
-        options: [],
-        providerConfigured: false,
-        message:
-          'Cálculo automático aguardando configuração do token (Melhor Envio ou Frenet). O frete será confirmado no WhatsApp.',
+        address: cepInfo.address,
+        options: localOption,
+        providerConfigured: localCityFree,
+        freeShippingUnlocked: localCityFree,
+        message: localCityFree
+          ? 'Entrega gratuita disponível para Itapuranga/GO!'
+          : 'Cálculo automático para outras cidades aguardando token (Melhor Envio ou Frenet). O frete será confirmado no WhatsApp.',
       })
     }
 
-    const rawOptions = melhorEnvioToken
-      ? await quoteMelhorEnvio({
-          token: melhorEnvioToken,
-          originZip,
-          destZip,
-          weightKg,
-          declaredValue,
-        })
-      : await quoteFrenet({
-          token: frenetToken!,
-          originZip,
-          destZip,
-          weightKg,
-          declaredValue,
-        })
+    let carrierOptions: ShippingOption[] = []
+    try {
+      const rawOptions = melhorEnvioToken
+        ? await quoteMelhorEnvio({
+            token: melhorEnvioToken,
+            originZip,
+            destZip,
+            weightKg,
+            declaredValue,
+          })
+        : await quoteFrenet({
+            token: frenetToken!,
+            originZip,
+            destZip,
+            weightKg,
+            declaredValue,
+          })
 
-    const freeShippingUnlocked =
-      settings.freeShippingMinCents > 0 &&
-      subtotalCents >= settings.freeShippingMinCents
+      const freeShippingUnlocked =
+        settings.freeShippingMinCents > 0 &&
+        subtotalCents >= settings.freeShippingMinCents
 
-    const options = rawOptions.map((opt, idx) =>
-      freeShippingUnlocked && idx === 0 ? { ...opt, priceCents: 0 } : opt,
-    )
+      carrierOptions = rawOptions.map((opt, idx) =>
+        freeShippingUnlocked && idx === 0 && !localCityFree
+          ? { ...opt, priceCents: 0 }
+          : opt,
+      )
+    } catch (carrierError) {
+      if (!localCityFree) throw carrierError
+    }
 
     return Response.json({
-      address,
-      options,
+      address: cepInfo.address,
+      options: [...localOption, ...carrierOptions],
       providerConfigured: true,
-      freeShippingUnlocked,
+      freeShippingUnlocked:
+        localCityFree ||
+        (settings.freeShippingMinCents > 0 &&
+          subtotalCents >= settings.freeShippingMinCents),
     })
   } catch (error) {
     return Response.json(

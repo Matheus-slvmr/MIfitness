@@ -15,7 +15,7 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   logoUrl: '/editorial/logo.jpeg',
   checkoutNote:
     'O pedido só é confirmado no atendimento. Frete e pagamento são combinados diretamente com a loja.',
-  originZip: '74000000',
+  originZip: '76680000',
   itemWeightGrams: 300,
   freeShippingMinCents: 0,
 }
