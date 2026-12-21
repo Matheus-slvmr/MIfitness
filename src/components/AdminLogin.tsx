@@ -4,7 +4,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
-import { Lock } from 'lucide-react'
+import { Eye, EyeOff, Lock } from 'lucide-react'
 import { loginAdminAction } from '@/app/actions/admin'
 
 export default function AdminLogin({
@@ -14,6 +14,8 @@ export default function AdminLogin({
 }) {
   const router = useRouter()
   const [password, setPassword] = useState('')
+  const [remember, setRemember] = useState(true)
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
 
@@ -21,7 +23,7 @@ export default function AdminLogin({
     e.preventDefault()
     setError('')
     startTransition(async () => {
-      const result = await loginAdminAction(password)
+      const result = await loginAdminAction(password, remember)
       if (!result.ok) {
         setError(result.error)
         return
@@ -48,12 +50,23 @@ export default function AdminLogin({
           </p>
           <h1 className="mt-1 font-editorial text-3xl">MI Fitness</h1>
           <p className="mt-2 text-sm text-muted">
-            Entre com a senha da loja para gerenciar peças, preços, estoque,
-            cupons e configurações.
+            Entre com a senha da loja para gerenciar peças, cores, fotos,
+            estoque, cupons e configurações.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <input
+            type="text"
+            name="username"
+            autoComplete="username"
+            value="admin-mifitness"
+            readOnly
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+          />
+
           <div>
             <label
               htmlFor="admin-password"
@@ -65,16 +78,40 @@ export default function AdminLogin({
               <Lock className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
               <input
                 id="admin-password"
-                type="password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
                 required
                 autoFocus
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Digite sua senha"
-                className="min-h-12 w-full border border-line bg-ivory pr-3 pl-10 text-sm"
+                className="min-h-12 w-full border border-line bg-ivory pr-11 pl-10 text-sm"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                className="absolute top-1/2 right-1.5 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-rosewood hover:text-ink"
+              >
+                {showPassword ? (
+                  <EyeOff className="size-4" />
+                ) : (
+                  <Eye className="size-4" />
+                )}
+              </button>
             </div>
           </div>
+
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink select-none">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => setRemember(e.target.checked)}
+              className="size-4 accent-clay"
+            />
+            <span>Lembrar meu login neste dispositivo (90 dias)</span>
+          </label>
 
           {error && (
             <p

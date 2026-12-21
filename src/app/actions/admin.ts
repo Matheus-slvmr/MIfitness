@@ -27,11 +27,14 @@ async function requireAdmin(): Promise<boolean> {
   return isAdminAuthenticated()
 }
 
-export async function loginAdminAction(password: string): Promise<ActionResult> {
+export async function loginAdminAction(
+  password: string,
+  remember = true,
+): Promise<ActionResult> {
   if (!verifyPassword(password)) {
     return { ok: false, error: 'Senha incorreta. Tente novamente.' }
   }
-  await createAdminSession()
+  await createAdminSession(remember)
   return { ok: true }
 }
 

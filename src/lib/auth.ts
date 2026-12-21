@@ -2,7 +2,8 @@ import crypto from 'crypto'
 import { cookies } from 'next/headers'
 
 const COOKIE_NAME = 'mi_admin_session'
-const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7 // 7 days
+const REMEMBER_MAX_AGE_SECONDS = 60 * 60 * 24 * 90 // 90 dias
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 12 // 12 horas (sessão temporária)
 
 function getAdminPassword(): string {
   return process.env.ADMIN_PASSWORD || 'mifitness2026'
@@ -38,8 +39,11 @@ export function verifyPassword(input: string): boolean {
   return safeEqual(input, getAdminPassword())
 }
 
-export async function createAdminSession(): Promise<void> {
-  const expiresAt = Date.now() + SESSION_MAX_AGE_SECONDS * 1000
+export async function createAdminSession(remember = true): Promise<void> {
+  const ttlSeconds = remember
+    ? REMEMBER_MAX_AGE_SECONDS
+    : SESSION_MAX_AGE_SECONDS
+  const expiresAt = Date.now() + ttlSeconds * 1000
   const payload = `admin.${expiresAt}`
   const sig = signToken(payload)
   const token = `${payload}.${sig}`
@@ -50,7 +54,7 @@ export async function createAdminSession(): Promise<void> {
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/',
-    maxAge: SESSION_MAX_AGE_SECONDS,
+    ...(remember ? { maxAge: REMEMBER_MAX_AGE_SECONDS } : {}),
   })
 }
 
