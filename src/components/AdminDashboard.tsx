@@ -411,14 +411,6 @@ export default function AdminDashboard({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-        {isDefaultPassword && (
-          <div className="mb-5 border border-[#d6b49d] bg-[#f7ece4] px-4 py-3 text-sm text-ink">
-            <strong>Lembrete de segurança:</strong> defina a variável de ambiente{' '}
-            <code className="bg-white px-1.5 py-0.5">ADMIN_PASSWORD</code> no
-            painel do Netlify para trocar a senha padrão antes de divulgar a loja.
-          </div>
-        )}
-
         {toast && (
           <div
             role="status"

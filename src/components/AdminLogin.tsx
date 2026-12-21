@@ -131,16 +131,6 @@ export default function AdminLogin({
           </button>
         </form>
 
-        {isDefaultPassword && (
-          <div className="mt-5 border border-line bg-ivory p-3 text-xs leading-relaxed text-muted">
-            <strong className="text-ink">Modo inicial:</strong> a variável{' '}
-            <code className="bg-rosewood px-1 py-0.5">ADMIN_PASSWORD</code>{' '}
-            ainda não foi definida. Use a senha padrão{' '}
-            <code className="bg-rosewood px-1 py-0.5">mifitness2026</code> e
-            defina sua senha definitiva no painel do Netlify.
-          </div>
-        )}
-
         <div className="mt-6 text-center">
           <Link
             href="/"
