@@ -57,6 +57,7 @@ const effectivePrice = (product: StorefrontProduct) =>
 const iconPaths = {
   bag: 'M5 8h14l1 13H4L5 8Zm4 2V6a3 3 0 0 1 6 0v4',
   arrow: 'M4 12h15m-6-6 6 6-6 6',
+  arrowLeft: 'M20 12H5m6-6-6 6 6 6',
   search: 'M15.5 15.5 21 21M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z',
   close: 'm6 6 12 12M18 6 6 18',
   plus: 'M12 5v14M5 12h14',
@@ -201,11 +202,26 @@ function Modal({
           : 'inset-0 m-auto max-h-[90dvh] w-[min(92vw,760px)]'
       }`}
     >
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-line bg-ivory px-5 py-2 sm:px-6">
-        <h2 id="modal-title" className="font-editorial text-2xl">
-          {title}
-        </h2>
-        <button className={iconButton} aria-label="Fechar" onClick={onClose}>
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-line bg-ivory px-3 py-2 sm:px-5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <button
+            type="button"
+            className={iconButton}
+            aria-label="Voltar"
+            onClick={onClose}
+          >
+            <Icon name="arrowLeft" />
+          </button>
+          <h2 id="modal-title" className="truncate font-editorial text-xl sm:text-2xl">
+            {title}
+          </h2>
+        </div>
+        <button
+          type="button"
+          className={iconButton}
+          aria-label="Fechar"
+          onClick={onClose}
+        >
           <Icon name="close" />
         </button>
       </div>
@@ -629,14 +645,14 @@ export default function Storefront({
                 <Icon name="spark" size={31} />
               </span>
             </div>
-            <div className="relative min-h-[340px] overflow-hidden bg-[#dfd4ca] sm:min-h-[390px] md:min-h-full">
+            <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#dfd4ca] md:aspect-auto md:min-h-full">
               <Picture
                 photo={{
                   url: settings.heroImageUrl,
                   alt: `Campanha ${settings.storeName}`,
                 }}
                 sizes="(max-width: 767px) 100vw, 50vw"
-                className="object-[center_30%]"
+                className="object-[center_18%]"
                 eager
               />
             </div>
@@ -695,15 +711,19 @@ export default function Storefront({
             </label>
           </div>
 
-          {query && (
+          {(filter !== 'Todas as peças' || query) && (
             <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-              <span>Busca: “{query}”</span>
               <button
-                className="min-h-11 underline"
-                onClick={() => setQuery('')}
+                type="button"
+                onClick={() => {
+                  setFilter('Todas as peças')
+                  setQuery('')
+                }}
+                className="inline-flex min-h-10 items-center gap-1.5 border border-line bg-white px-3 text-xs font-semibold hover:bg-rosewood"
               >
-                Limpar busca
+                <Icon name="arrowLeft" size={15} /> Voltar para todas as peças
               </button>
+              {query && <span>Busca: “{query}”</span>}
             </div>
           )}
 
@@ -712,21 +732,22 @@ export default function Storefront({
           </p>
 
           {shown.length ? (
-            <div className="grid grid-cols-2 gap-x-3 gap-y-7 sm:gap-x-5 lg:grid-cols-4">
+            <div className="grid grid-cols-2 items-start gap-x-3 gap-y-7 sm:gap-x-5 lg:grid-cols-4">
               {shown.map((p) => {
                 const hasStock = p.sizes.some((v) => v.stock > 0)
                 return (
-                  <article key={p.id} className="min-w-0">
+                  <article key={p.id} className="flex min-w-0 flex-col">
                     <button
+                      type="button"
                       onClick={() => openProduct(p)}
-                      className="group relative block aspect-[.77] w-full overflow-hidden rounded-sm bg-rosewood text-left"
+                      className="group relative block aspect-[3/4] w-full shrink-0 overflow-hidden rounded-sm bg-rosewood text-left"
                       aria-label={`Ver ${p.name}`}
                     >
                       <Picture
                         key={p.photos[0]?.url}
                         photo={p.photos[0]}
                         sizes="(max-width: 1023px) 50vw, 25vw"
-                        className="object-[50%_28%] motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-[1.04]"
+                        className="object-[50%_18%] motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-[1.04]"
                       />
                       {(p.sale !== null || p.featured || !hasStock) && (
                         <span className="absolute top-2 left-2 bg-ivory px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider sm:top-3 sm:left-3">
@@ -923,12 +944,12 @@ export default function Storefront({
         <Modal key="product" title={selected.name} onClose={closeModal}>
           <div className="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
             <div>
-              <div className="relative aspect-[1.05] overflow-hidden bg-rosewood sm:aspect-[.85]">
+              <div className="relative aspect-[3/4] w-full overflow-hidden bg-rosewood">
                 <Picture
                   key={selectedPhotoSet.list[photo]?.url ?? 'fallback'}
                   photo={selectedPhotoSet.list[photo]}
                   sizes="(max-width: 639px) 85vw, 350px"
-                  className="object-[50%_26%]"
+                  className="object-[50%_18%]"
                 />
                 {selectedColors.length > 1 &&
                   selectedColor &&
@@ -1103,8 +1124,8 @@ export default function Storefront({
                         key={`${id}-${itemColor}-${itemSize}`}
                         className="flex gap-3 py-3"
                       >
-                        <div className="relative h-24 w-17 shrink-0 overflow-hidden bg-rosewood">
-                          <Picture photo={thumb} sizes="68px" />
+                        <div className="relative aspect-[3/4] w-16 shrink-0 overflow-hidden bg-rosewood">
+                          <Picture photo={thumb} sizes="64px" className="object-[50%_18%]" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="font-semibold">{product.name}</p>

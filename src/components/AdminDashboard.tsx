@@ -5,9 +5,9 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import {
+  ArrowLeft,
   ArrowUp,
   Check,
-  ExternalLink,
   Eye,
   EyeOff,
   LogOut,
@@ -366,10 +366,9 @@ export default function AdminDashboard({
           <div className="flex items-center gap-2">
             <Link
               href="/"
-              target="_blank"
               className="inline-flex min-h-10 items-center gap-1.5 border border-line bg-ivory px-3 text-sm font-medium hover:bg-rosewood"
             >
-              Ver loja <ExternalLink className="size-4" />
+              <ArrowLeft className="size-4" /> Voltar à loja
             </Link>
             <button
               type="button"
@@ -598,7 +597,15 @@ export default function AdminDashboard({
         )}
 
         {tab === 'coupons' && (
-          <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
+          <div className="space-y-4">
+            <button
+              type="button"
+              onClick={() => setTab('products')}
+              className="inline-flex min-h-10 items-center gap-1.5 border border-line bg-white px-3 text-xs font-semibold hover:bg-rosewood"
+            >
+              <ArrowLeft className="size-3.5" /> Voltar para Produtos
+            </button>
+            <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
             <form
               onSubmit={handleSaveCoupon}
               className="h-fit space-y-4 border border-line bg-white p-5"
@@ -731,9 +738,18 @@ export default function AdminDashboard({
               )}
             </div>
           </div>
+          </div>
         )}
 
         {tab === 'settings' && (
+          <div className="space-y-4">
+            <button
+              type="button"
+              onClick={() => setTab('products')}
+              className="inline-flex min-h-10 items-center gap-1.5 border border-line bg-white px-3 text-xs font-semibold hover:bg-rosewood"
+            >
+              <ArrowLeft className="size-3.5" /> Voltar para Produtos
+            </button>
           <form
             onSubmit={handleSaveSettings}
             className="space-y-6 border border-line bg-white p-5 sm:p-7"
@@ -1038,6 +1054,7 @@ export default function AdminDashboard({
               </button>
             </div>
           </form>
+          </div>
         )}
       </main>
 
@@ -1049,10 +1066,20 @@ export default function AdminDashboard({
           }}
         >
           <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto border border-line bg-ivory shadow-xl">
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-ivory px-5 py-3">
-              <h2 className="font-editorial text-2xl">
-                {productForm.id ? 'Editar peça' : 'Nova peça'}
-              </h2>
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-ivory px-3 py-3 sm:px-5">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="Voltar"
+                  onClick={() => setProductForm(null)}
+                  className="inline-flex size-10 items-center justify-center rounded-full hover:bg-rosewood"
+                >
+                  <ArrowLeft className="size-5" />
+                </button>
+                <h2 className="font-editorial text-xl sm:text-2xl">
+                  {productForm.id ? 'Editar peça' : 'Nova peça'}
+                </h2>
+              </div>
               <button
                 type="button"
                 aria-label="Fechar"
