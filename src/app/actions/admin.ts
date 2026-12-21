@@ -76,19 +76,27 @@ export async function saveProductAction(
   const variants = input.variants
     .map((v) => ({
       size: v.size.trim(),
+      ...(v.color?.trim() ? { color: v.color.trim() } : {}),
       stock: Math.max(0, Math.min(10000, Math.floor(Number(v.stock) || 0))),
     }))
     .filter((v) => v.size.length > 0)
 
   if (variants.length === 0) {
-    return { ok: false, error: 'Adicione pelo menos um tamanho.' }
+    return { ok: false, error: 'Adicione pelo menos uma combinação de cor e tamanho.' }
   }
-  if (new Set(variants.map((v) => v.size)).size !== variants.length) {
-    return { ok: false, error: 'Não repita o mesmo tamanho.' }
+  const variantKeys = variants.map(
+    (v) => `${(v.color ?? '').toLowerCase()}::${v.size.toLowerCase()}`,
+  )
+  if (new Set(variantKeys).size !== variants.length) {
+    return { ok: false, error: 'Não repita a mesma combinação de cor e tamanho.' }
   }
 
   const photos = input.photos
-    .map((p) => ({ url: p.url.trim(), alt: (p.alt || name).trim() }))
+    .map((p) => ({
+      url: p.url.trim(),
+      alt: (p.alt || name).trim(),
+      ...(p.color?.trim() ? { color: p.color.trim() } : {}),
+    }))
     .filter((p) => p.url.length > 0)
 
   if (photos.length === 0) {

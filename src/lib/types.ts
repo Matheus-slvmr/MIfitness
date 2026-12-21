@@ -14,10 +14,12 @@ export type SizeOption = (typeof SIZES)[number]
 export type ProductPhoto = {
   url: string
   alt: string
+  color?: string
 }
 
 export type ProductVariant = {
   size: string
+  color?: string
   stock: number
 }
 

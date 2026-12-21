@@ -4,9 +4,15 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { checkCoupon } from '@/app/actions/coupon'
+import {
+  extractProductColors,
+  getColorHex,
+  normalizeColorKey,
+} from '@/lib/colors'
 import type { StoreSettings } from '@/lib/types'
 
-type Photo = { url: string; alt: string }
+type Photo = { url: string; alt: string; color?: string }
+type StorefrontVariant = { size: string; color?: string; stock: number }
 type StorefrontProduct = {
   id: string
   sku: string
@@ -17,10 +23,10 @@ type StorefrontProduct = {
   featured: boolean
   price: number
   sale: number | null
-  sizes: { size: string; stock: number }[]
+  sizes: StorefrontVariant[]
   photos: Photo[]
 }
-type Line = { id: string; size: string; qty: number }
+type Line = { id: string; color: string; size: string; qty: number }
 type DeliveryMode = 'entrega' | 'retirada'
 type PaymentMethod = 'Pix' | 'Cartão' | 'Dinheiro'
 
@@ -223,6 +229,7 @@ export default function Storefront({
   const [ready, setReady] = useState(false)
   const [modal, setModal] = useState<'cart' | 'search' | 'product' | null>(null)
   const [selected, setSelected] = useState<StorefrontProduct | null>(null)
+  const [selectedColor, setSelectedColor] = useState('')
   const [size, setSize] = useState('')
   const [photo, setPhoto] = useState(0)
   const [couponInput, setCouponInput] = useState('')
@@ -246,14 +253,21 @@ export default function Storefront({
       )
       if (Array.isArray(saved)) {
         setCart(
-          saved.filter(
-            (l): l is Line =>
-              Boolean(l) &&
-              typeof l.id === 'string' &&
-              typeof l.size === 'string' &&
-              Number.isInteger(l.qty) &&
-              l.qty > 0,
-          ),
+          saved
+            .filter(
+              (l): l is { id: string; color?: string; size: string; qty: number } =>
+                Boolean(l) &&
+                typeof l.id === 'string' &&
+                typeof l.size === 'string' &&
+                Number.isInteger(l.qty) &&
+                l.qty > 0,
+            )
+            .map((l) => ({
+              id: l.id,
+              color: typeof l.color === 'string' ? l.color : '',
+              size: l.size,
+              qty: l.qty,
+            })),
         )
       }
       const savedCustomer: unknown = JSON.parse(
@@ -282,11 +296,54 @@ export default function Storefront({
     }
   }, [ready, cart, customer])
 
+  function findVariantStock(
+    product: StorefrontProduct,
+    itemColor: string,
+    itemSize: string,
+  ): number {
+    const colorKey = normalizeColorKey(itemColor)
+    const exact = product.sizes.find(
+      (v) =>
+        v.size === itemSize &&
+        (!v.color || !colorKey || normalizeColorKey(v.color) === colorKey),
+    )
+    return exact?.stock ?? 0
+  }
+
+  function photosForColor(
+    product: StorefrontProduct,
+    itemColor: string,
+  ): { list: Photo[]; isSpecific: boolean } {
+    const colorKey = normalizeColorKey(itemColor)
+    if (colorKey) {
+      const matched = product.photos.filter(
+        (ph) => ph.color && normalizeColorKey(ph.color) === colorKey,
+      )
+      if (matched.length > 0) return { list: matched, isSpecific: true }
+    }
+    const generic = product.photos.filter((ph) => !ph.color)
+    if (generic.length > 0) return { list: generic, isSpecific: false }
+    return { list: product.photos, isSpecific: false }
+  }
+
   const lines = cart.flatMap((line) => {
     const product = products.find((p) => p.id === line.id)
-    const max = product?.sizes.find((v) => v.size === line.size)?.stock ?? 0
-    return product && max > 0
-      ? [{ ...line, qty: Math.min(line.qty, max), product, max }]
+    if (!product) return []
+    const resolvedColor =
+      line.color ||
+      extractProductColors(product.color, product.sizes, product.photos)[0] ||
+      product.color
+    const max = findVariantStock(product, resolvedColor, line.size)
+    return max > 0
+      ? [
+          {
+            ...line,
+            color: resolvedColor,
+            qty: Math.min(line.qty, max),
+            product,
+            max,
+          },
+        ]
       : []
   })
   const count = lines.reduce((n, line) => n + line.qty, 0)
@@ -320,22 +377,34 @@ export default function Storefront({
   if (sort === 'featured')
     shown.sort((a, b) => Number(b.featured) - Number(a.featured))
 
-  function changeQty(id: string, itemSize: string, delta: number) {
-    const max =
-      products.find((p) => p.id === id)?.sizes.find((v) => v.size === itemSize)
-        ?.stock ?? 0
+  function changeQty(
+    id: string,
+    itemColor: string,
+    itemSize: string,
+    delta: number,
+  ) {
+    const product = products.find((p) => p.id === id)
+    if (!product) return
+    const max = findVariantStock(product, itemColor, itemSize)
+    const colorKey = normalizeColorKey(itemColor)
     setCart((previous) => {
       const current = previous.find(
-        (line) => line.id === id && line.size === itemSize,
+        (line) =>
+          line.id === id &&
+          normalizeColorKey(line.color) === colorKey &&
+          line.size === itemSize,
       )
       const qty = Math.max(
         0,
         Math.min(max, Math.min(max, current?.qty ?? 0) + delta),
       )
       const rest = previous.filter(
-        (line) => line.id !== id || line.size !== itemSize,
+        (line) =>
+          line.id !== id ||
+          normalizeColorKey(line.color) !== colorKey ||
+          line.size !== itemSize,
       )
-      return qty ? [...rest, { id, size: itemSize, qty }] : rest
+      return qty ? [...rest, { id, color: itemColor, size: itemSize, qty }] : rest
     })
   }
 
@@ -388,7 +457,7 @@ export default function Storefront({
         '*Peças selecionadas:*',
         ...lines.map(
           (l) =>
-            `• ${l.qty}× ${l.product.name} (${l.product.color}, tam. ${l.size}, ref. ${l.product.sku}) — ${money(l.qty * effectivePrice(l.product))}`,
+            `• ${l.qty}× ${l.product.name} (${l.color}, tam. ${l.size}, ref. ${l.product.sku}) — ${money(l.qty * effectivePrice(l.product))}`,
         ),
         '',
         `Subtotal: ${money(subtotal)}`,
@@ -421,12 +490,36 @@ export default function Storefront({
   }
 
   const openProduct = (p: StorefrontProduct) => {
+    const colors = extractProductColors(p.color, p.sizes, p.photos)
+    const initialColor = colors[0] || p.color
+    const sizesForInitial = p.sizes.filter(
+      (v) =>
+        !v.color ||
+        normalizeColorKey(v.color) === normalizeColorKey(initialColor),
+    )
+    const availableSizes = sizesForInitial.filter((v) => v.stock > 0)
     setSelected(p)
-    setSize('')
+    setSelectedColor(initialColor)
+    setSize(availableSizes.length === 1 ? availableSizes[0].size : '')
     setPhoto(0)
     setModal('product')
   }
   const closeModal = () => setModal(null)
+
+  const selectedColors = selected
+    ? extractProductColors(selected.color, selected.sizes, selected.photos)
+    : []
+  const selectedPhotoSet = selected
+    ? photosForColor(selected, selectedColor)
+    : { list: [], isSpecific: false }
+  const selectedSizesForColor = selected
+    ? selected.sizes.filter(
+        (v) =>
+          !v.color ||
+          !selectedColor ||
+          normalizeColorKey(v.color) === normalizeColorKey(selectedColor),
+      )
+    : []
 
   return (
     <div id="inicio" className="min-h-screen bg-ivory text-ink">
@@ -645,6 +738,29 @@ export default function Storefront({
                           </button>
                         </h3>
                         <p className="text-sm text-muted">{p.color}</p>
+                        {(() => {
+                          const cardColors = extractProductColors(
+                            p.color,
+                            p.sizes,
+                            p.photos,
+                          )
+                          if (cardColors.length <= 1) return null
+                          return (
+                            <div
+                              className="mt-1.5 flex items-center gap-1.5"
+                              aria-label={`Cores: ${cardColors.join(', ')}`}
+                            >
+                              {cardColors.map((c) => (
+                                <span
+                                  key={c}
+                                  title={c}
+                                  className="size-3.5 rounded-full border border-black/15"
+                                  style={{ backgroundColor: getColorHex(c) }}
+                                />
+                              ))}
+                            </div>
+                          )
+                        })()}
                         <p className="mt-2 flex flex-wrap gap-x-2 text-sm font-bold">
                           {money(effectivePrice(p))}{' '}
                           {p.sale !== null && (
@@ -798,15 +914,23 @@ export default function Storefront({
             <div>
               <div className="relative aspect-[1.05] overflow-hidden bg-rosewood sm:aspect-[.85]">
                 <Picture
-                  key={selected.photos[photo]?.url}
-                  photo={selected.photos[photo]}
+                  key={selectedPhotoSet.list[photo]?.url ?? 'fallback'}
+                  photo={selectedPhotoSet.list[photo]}
                   sizes="(max-width: 639px) 85vw, 350px"
                   className="object-[50%_26%]"
                 />
+                {selectedColors.length > 1 &&
+                  selectedColor &&
+                  !selectedPhotoSet.isSpecific && (
+                    <span className="absolute right-2 bottom-2 left-2 bg-ivory/95 px-2.5 py-1.5 text-center text-xs font-medium text-ink">
+                      Foto ilustrativa do modelo · Cor selecionada:{' '}
+                      <strong>{selectedColor}</strong>
+                    </span>
+                  )}
               </div>
-              {selected.photos.length > 1 && (
+              {selectedPhotoSet.list.length > 1 && (
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {selected.photos.map((image, i) => (
+                  {selectedPhotoSet.list.map((image, i) => (
                     <button
                       key={`${image.url}-${i}`}
                       aria-pressed={photo === i}
@@ -824,7 +948,7 @@ export default function Storefront({
             </div>
             <div className="space-y-4">
               <p className="text-sm text-muted">
-                {selected.category} · {selected.color} · Ref. {selected.sku}
+                {selected.category} · Ref. {selected.sku}
               </p>
               <p className="flex flex-wrap items-center gap-2 text-lg font-bold">
                 {money(effectivePrice(selected))}{' '}
@@ -839,18 +963,73 @@ export default function Storefront({
                   {selected.description}
                 </p>
               )}
+
+              {selectedColors.length > 0 && (
+                <fieldset>
+                  <legend className="mb-2 text-sm font-bold">
+                    Cor:{' '}
+                    <span className="font-normal text-muted">
+                      {selectedColor}
+                    </span>
+                  </legend>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedColors.map((c) => {
+                      const active =
+                        normalizeColorKey(c) ===
+                        normalizeColorKey(selectedColor)
+                      return (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            setSelectedColor(c)
+                            setPhoto(0)
+                            const sizesForC = selected.sizes.filter(
+                              (v) =>
+                                (!v.color ||
+                                  normalizeColorKey(v.color) ===
+                                    normalizeColorKey(c)) &&
+                                v.stock > 0,
+                            )
+                            setSize(
+                              sizesForC.length === 1 ? sizesForC[0].size : '',
+                            )
+                          }}
+                          className={`inline-flex min-h-10 items-center gap-2 border px-3 text-sm font-semibold transition-colors ${
+                            active
+                              ? 'border-clay bg-clay text-white'
+                              : 'border-line bg-white hover:bg-rosewood'
+                          }`}
+                        >
+                          <span
+                            className="size-3.5 rounded-full border border-black/20"
+                            style={{ backgroundColor: getColorHex(c) }}
+                          />
+                          {c}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </fieldset>
+              )}
+
               <fieldset>
                 <legend className="mb-2 text-sm font-bold">Tamanho</legend>
                 <div className="flex flex-wrap gap-2">
-                  {selected.sizes.map((v) => {
+                  {selectedSizesForColor.map((v) => {
                     const inBag =
                       lines.find(
-                        (l) => l.id === selected.id && l.size === v.size,
+                        (l) =>
+                          l.id === selected.id &&
+                          normalizeColorKey(l.color) ===
+                            normalizeColorKey(selectedColor) &&
+                          l.size === v.size,
                       )?.qty ?? 0
                     const unavailable = v.stock <= inBag
                     return (
                       <button
-                        key={v.size}
+                        key={`${v.color ?? 'all'}-${v.size}`}
                         disabled={unavailable}
                         aria-pressed={v.size === size}
                         className={`min-h-11 min-w-11 border px-3 text-sm font-semibold disabled:line-through ${
@@ -867,10 +1046,10 @@ export default function Storefront({
                 </div>
               </fieldset>
               <button
-                disabled={!size}
+                disabled={!size || !selectedColor}
                 className={`${primary} w-full`}
                 onClick={() => {
-                  changeQty(selected.id, size, 1)
+                  changeQty(selected.id, selectedColor, size, 1)
                   setModal('cart')
                 }}
               >
@@ -897,42 +1076,61 @@ export default function Storefront({
           {lines.length ? (
             <div className="p-5 sm:p-6">
               <ul className="divide-y divide-line">
-                {lines.map(({ product, id, size: itemSize, qty, max }) => (
-                  <li key={`${id}-${itemSize}`} className="flex gap-3 py-3">
-                    <div className="relative h-24 w-17 shrink-0 overflow-hidden bg-rosewood">
-                      <Picture photo={product.photos[0]} sizes="68px" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold">{product.name}</p>
-                      <p className="text-sm text-muted">
-                        {product.color} · Tam. {itemSize}
-                      </p>
-                      <div className="flex items-center">
-                        <button
-                          className={iconButton}
-                          onClick={() => changeQty(id, itemSize, -1)}
-                          aria-label={`Diminuir quantidade de ${product.name}, ${itemSize}`}
-                        >
-                          <Icon name="minus" size={16} />
-                        </button>
-                        <span className="min-w-6 text-center text-sm font-semibold">
-                          {qty}
-                        </span>
-                        <button
-                          className={iconButton}
-                          disabled={qty >= max}
-                          onClick={() => changeQty(id, itemSize, 1)}
-                          aria-label={`Aumentar quantidade de ${product.name}, ${itemSize}`}
-                        >
-                          <Icon name="plus" size={16} />
-                        </button>
-                      </div>
-                    </div>
-                    <p className="shrink-0 text-sm font-bold">
-                      {money(qty * effectivePrice(product))}
-                    </p>
-                  </li>
-                ))}
+                {lines.map(
+                  ({
+                    product,
+                    id,
+                    color: itemColor,
+                    size: itemSize,
+                    qty,
+                    max,
+                  }) => {
+                    const thumb = photosForColor(product, itemColor).list[0]
+                    return (
+                      <li
+                        key={`${id}-${itemColor}-${itemSize}`}
+                        className="flex gap-3 py-3"
+                      >
+                        <div className="relative h-24 w-17 shrink-0 overflow-hidden bg-rosewood">
+                          <Picture photo={thumb} sizes="68px" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold">{product.name}</p>
+                          <p className="text-sm text-muted">
+                            {itemColor} · Tam. {itemSize}
+                          </p>
+                          <div className="flex items-center">
+                            <button
+                              className={iconButton}
+                              onClick={() =>
+                                changeQty(id, itemColor, itemSize, -1)
+                              }
+                              aria-label={`Diminuir quantidade de ${product.name}, ${itemColor}, ${itemSize}`}
+                            >
+                              <Icon name="minus" size={16} />
+                            </button>
+                            <span className="min-w-6 text-center text-sm font-semibold">
+                              {qty}
+                            </span>
+                            <button
+                              className={iconButton}
+                              disabled={qty >= max}
+                              onClick={() =>
+                                changeQty(id, itemColor, itemSize, 1)
+                              }
+                              aria-label={`Aumentar quantidade de ${product.name}, ${itemColor}, ${itemSize}`}
+                            >
+                              <Icon name="plus" size={16} />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="shrink-0 text-sm font-bold">
+                          {money(qty * effectivePrice(product))}
+                        </p>
+                      </li>
+                    )
+                  },
+                )}
               </ul>
 
               <form

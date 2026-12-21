@@ -38,6 +38,7 @@ import {
   type ProductVariant,
   type StoreSettings,
 } from '@/lib/types'
+import { extractProductColors, getColorHex } from '@/lib/colors'
 
 const formatBRL = new Intl.NumberFormat('pt-BR', {
   style: 'currency',
@@ -64,6 +65,7 @@ type ProductFormState = {
   sku: string
   category: string
   color: string
+  colors: string[]
   description: string
   price: string
   salePrice: string
@@ -79,34 +81,41 @@ function emptyProductForm(): ProductFormState {
     name: '',
     sku: '',
     category: CATEGORIES[0],
-    color: '',
+    color: 'Preto',
+    colors: ['Preto'],
     description: '',
     price: '',
     salePrice: '',
     active: true,
     featured: false,
     variants: [
-      { size: 'P', stock: 2 },
-      { size: 'M', stock: 3 },
-      { size: 'G', stock: 2 },
+      { color: 'Preto', size: 'P', stock: 1 },
+      { color: 'Preto', size: 'M', stock: 1 },
+      { color: 'Preto', size: 'G', stock: 1 },
     ],
     photos: [],
   }
 }
 
 function productToForm(p: Product): ProductFormState {
+  const colors = extractProductColors(p.color, p.variants, p.photos)
+  const fallbackColor = colors[0] || p.color || 'Única'
   return {
     id: p.id,
     name: p.name,
     sku: p.sku,
     category: p.category,
-    color: p.color,
+    color: colors.length ? colors.join(', ') : p.color,
+    colors: colors.length ? colors : [fallbackColor],
     description: p.description,
     price: centsToInput(p.priceCents),
     salePrice: centsToInput(p.salePriceCents),
     active: p.active,
     featured: p.featured,
-    variants: p.variants.map((v) => ({ ...v })),
+    variants: p.variants.map((v) => ({
+      ...v,
+      color: v.color || fallbackColor,
+    })),
     photos: p.photos.map((ph) => ({ ...ph })),
   }
 }
@@ -131,6 +140,7 @@ export default function AdminDashboard({
 
   // Product modal state
   const [productForm, setProductForm] = useState<ProductFormState | null>(null)
+  const [newColorInput, setNewColorInput] = useState('')
   const [photoUrlInput, setPhotoUrlInput] = useState('')
   const [uploading, setUploading] = useState(false)
 
@@ -204,11 +214,15 @@ export default function AdminDashboard({
     }
 
     startTransition(async () => {
+      const colorSummary =
+        productForm.colors.length > 0
+          ? productForm.colors.join(', ')
+          : productForm.color
       const result = await saveProductAction(productForm.id, {
         name: productForm.name,
         sku: productForm.sku,
         category: productForm.category,
-        color: productForm.color,
+        color: colorSummary,
         description: productForm.description,
         priceCents,
         salePriceCents,
@@ -536,7 +550,11 @@ export default function AdminDashboard({
                             <span className="text-muted">
                               Estoque ({totalStock}):{' '}
                               {p.variants
-                                .map((v) => `${v.size}:${v.stock}`)
+                                .map((v) =>
+                                  v.color
+                                    ? `${v.color} ${v.size}:${v.stock}`
+                                    : `${v.size}:${v.stock}`,
+                                )
                                 .join(' · ')}
                             </span>
                           </div>
@@ -1110,22 +1128,99 @@ export default function AdminDashboard({
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-semibold">Cor *</label>
-                  <input
-                    required
-                    value={productForm.color}
-                    onChange={(e) =>
-                      setProductForm((f) =>
-                        f ? { ...f, color: e.target.value } : f,
-                      )
-                    }
-                    placeholder="Ex.: Terracota, Cacau, Preto"
-                    className="mt-1 min-h-11 w-full border border-line bg-white px-3 text-sm"
-                  />
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-semibold">
+                    Cores disponíveis *
+                  </label>
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    {productForm.colors.map((c) => (
+                      <span
+                        key={c}
+                        className="inline-flex items-center gap-2 border border-line bg-white px-2.5 py-1 text-xs font-semibold"
+                      >
+                        <span
+                          className="size-3 rounded-full border border-black/15"
+                          style={{ backgroundColor: getColorHex(c) }}
+                        />
+                        {c}
+                        {productForm.colors.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label={`Remover cor ${c}`}
+                            onClick={() =>
+                              setProductForm((f) => {
+                                if (!f) return f
+                                const nextColors = f.colors.filter(
+                                  (item) => item !== c,
+                                )
+                                return {
+                                  ...f,
+                                  colors: nextColors,
+                                  color: nextColors.join(', '),
+                                  photos: f.photos.map((ph) =>
+                                    ph.color === c
+                                      ? { ...ph, color: undefined }
+                                      : ph,
+                                  ),
+                                }
+                              })
+                            }
+                            className="text-muted hover:text-[#8c3221]"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      value={newColorInput}
+                      onChange={(e) => setNewColorInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          const clean = newColorInput.trim()
+                          if (!clean) return
+                          setProductForm((f) => {
+                            if (!f || f.colors.includes(clean)) return f
+                            const nextColors = [...f.colors, clean]
+                            return {
+                              ...f,
+                              colors: nextColors,
+                              color: nextColors.join(', '),
+                            }
+                          })
+                          setNewColorInput('')
+                        }
+                      }}
+                      placeholder="Adicionar nova cor (ex.: Preto, Roxo, Azul Marinho)"
+                      className="min-h-10 flex-1 border border-line bg-white px-3 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = newColorInput.trim()
+                        if (!clean) return
+                        setProductForm((f) => {
+                          if (!f || f.colors.includes(clean)) return f
+                          const nextColors = [...f.colors, clean]
+                          return {
+                            ...f,
+                            colors: nextColors,
+                            color: nextColors.join(', '),
+                          }
+                        })
+                        setNewColorInput('')
+                      }}
+                      className="min-h-10 border border-line bg-white px-3 text-xs font-semibold hover:bg-rosewood"
+                    >
+                      + Cor
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-5 pt-4">
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-5 pt-1">
                   <label className="flex items-center gap-2 text-sm font-medium">
                     <input
                       type="checkbox"
@@ -1288,6 +1383,31 @@ export default function AdminDashboard({
                             className="object-cover"
                           />
                         </div>
+                        <div className="border-t border-line bg-ivory p-1.5">
+                          <label className="sr-only">Cor desta foto</label>
+                          <select
+                            value={ph.color ?? ''}
+                            onChange={(e) =>
+                              setProductForm((f) => {
+                                if (!f) return f
+                                const next = [...f.photos]
+                                next[idx] = {
+                                  ...next[idx],
+                                  color: e.target.value || undefined,
+                                }
+                                return { ...f, photos: next }
+                              })
+                            }
+                            className="w-full border border-line bg-white px-1.5 py-1 text-[11px] font-medium text-ink"
+                          >
+                            <option value="">Todas as cores</option>
+                            {productForm.colors.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                         <div className="flex items-center justify-between bg-white px-1.5 py-1 text-[11px]">
                           {idx === 0 ? (
                             <span className="font-bold text-clay">Capa</span>
@@ -1338,38 +1458,71 @@ export default function AdminDashboard({
               <div className="border-t border-line pt-4">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-semibold">
-                    Estoque por tamanho *
+                    Estoque por cor e tamanho *
                   </p>
                   <button
                     type="button"
                     onClick={() => {
+                      const defaultColor = productForm.colors[0] || 'Única'
                       const used = new Set(
-                        productForm.variants.map((v) => v.size),
+                        productForm.variants.map(
+                          (v) => `${v.color ?? ''}::${v.size}`,
+                        ),
                       )
-                      const nextSize = SIZES.find((s) => !used.has(s))
-                      if (!nextSize) return
+                      let chosenColor = defaultColor
+                      let chosenSize: string = SIZES[1]
+                      outer: for (const c of productForm.colors) {
+                        for (const s of SIZES) {
+                          if (!used.has(`${c}::${s}`)) {
+                            chosenColor = c
+                            chosenSize = s
+                            break outer
+                          }
+                        }
+                      }
                       setProductForm((f) =>
                         f
                           ? {
                               ...f,
                               variants: [
                                 ...f.variants,
-                                { size: nextSize, stock: 1 },
+                                {
+                                  color: chosenColor,
+                                  size: chosenSize,
+                                  stock: 1,
+                                },
                               ],
                             }
                           : f,
                       )
                     }}
-                    disabled={productForm.variants.length >= SIZES.length}
-                    className="inline-flex min-h-9 items-center gap-1 border border-line bg-white px-3 text-xs font-semibold hover:bg-rosewood disabled:opacity-50"
+                    className="inline-flex min-h-9 items-center gap-1 border border-line bg-white px-3 text-xs font-semibold hover:bg-rosewood"
                   >
-                    <Plus className="size-3.5" /> Tamanho
+                    <Plus className="size-3.5" /> Cor / Tamanho
                   </button>
                 </div>
 
                 <div className="mt-3 space-y-2">
                   {productForm.variants.map((v, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
+                    <div key={idx} className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={v.color ?? productForm.colors[0] ?? ''}
+                        onChange={(e) =>
+                          setProductForm((f) => {
+                            if (!f) return f
+                            const next = [...f.variants]
+                            next[idx] = { ...next[idx], color: e.target.value }
+                            return { ...f, variants: next }
+                          })
+                        }
+                        className="min-h-10 min-w-[140px] flex-1 border border-line bg-white px-2 text-sm font-medium"
+                      >
+                        {productForm.colors.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
                       <select
                         value={v.size}
                         onChange={(e) =>
@@ -1380,7 +1533,7 @@ export default function AdminDashboard({
                             return { ...f, variants: next }
                           })
                         }
-                        className="min-h-10 w-28 border border-line bg-white px-2 text-sm font-semibold"
+                        className="min-h-10 w-24 border border-line bg-white px-2 text-sm font-semibold"
                       >
                         {SIZES.map((s) => (
                           <option key={s} value={s}>
@@ -1404,7 +1557,7 @@ export default function AdminDashboard({
                             return { ...f, variants: next }
                           })
                         }
-                        className="min-h-10 w-28 border border-line bg-white px-3 text-sm"
+                        className="min-h-10 w-24 border border-line bg-white px-3 text-sm"
                       />
                       <span className="text-xs text-muted">unid.</span>
                       {productForm.variants.length > 1 && (
