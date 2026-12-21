@@ -9,7 +9,7 @@ import {
   getColorHex,
   normalizeColorKey,
 } from '@/lib/colors'
-import type { StoreSettings } from '@/lib/types'
+import type { ShippingOption, StoreSettings } from '@/lib/types'
 
 type Photo = { url: string; alt: string; color?: string }
 type StorefrontVariant = { size: string; color?: string; stock: number }
@@ -33,6 +33,7 @@ type PaymentMethod = 'Pix' | 'Cartão' | 'Dinheiro'
 type CustomerDetails = {
   name: string
   deliveryMode: DeliveryMode
+  zip: string
   address: string
   paymentMethod: PaymentMethod
   notes: string
@@ -41,9 +42,16 @@ type CustomerDetails = {
 const DEFAULT_CUSTOMER: CustomerDetails = {
   name: '',
   deliveryMode: 'entrega',
+  zip: '',
   address: '',
   paymentMethod: 'Pix',
   notes: '',
+}
+
+function formatZipInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 8)
+  if (digits.length <= 5) return digits
+  return `${digits.slice(0, 5)}-${digits.slice(5)}`
 }
 
 const format = new Intl.NumberFormat('pt-BR', {
@@ -265,6 +273,10 @@ export default function Storefront({
   const [checkoutError, setCheckoutError] = useState('')
   const [orderSent, setOrderSent] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [shippingOptions, setShippingOptions] = useState<ShippingOption[]>([])
+  const [selectedShippingId, setSelectedShippingId] = useState('')
+  const [shippingLoading, setShippingLoading] = useState(false)
+  const [shippingMessage, setShippingMessage] = useState('')
   const bagButton = useRef<HTMLButtonElement>(null)
 
   const cleanWhatsapp = settings.whatsappNumber.replace(/\D/g, '')
@@ -378,6 +390,12 @@ export default function Storefront({
     0,
   )
   const discount = coupon ? Math.round((subtotal * coupon.percent) / 100) : 0
+  const selectedShipping =
+    customer.deliveryMode === 'entrega'
+      ? (shippingOptions.find((o) => o.id === selectedShippingId) ?? null)
+      : null
+  const shippingCents = selectedShipping ? selectedShipping.priceCents : 0
+  const totalEstimated = Math.max(0, subtotal - discount + shippingCents)
   const categories = [
     'Todas as peças',
     ...new Set(products.map((p) => p.category)),
@@ -452,6 +470,59 @@ export default function Storefront({
     }
   }
 
+  async function calculateShipping(zipRaw?: string) {
+    const cleanZip = (zipRaw ?? customer.zip).replace(/\D/g, '')
+    if (cleanZip.length !== 8) {
+      setShippingMessage('Digite um CEP válido com 8 números.')
+      return
+    }
+    setShippingLoading(true)
+    setShippingMessage('')
+    try {
+      const res = await fetch('/api/shipping/quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          zip: cleanZip,
+          itemsCount: Math.max(1, count),
+          subtotalCents: subtotal,
+        }),
+      })
+      const data = (await res.json()) as {
+        address?: string | null
+        options?: ShippingOption[]
+        providerConfigured?: boolean
+        message?: string
+        error?: string
+      }
+      if (!res.ok) {
+        setShippingOptions([])
+        setSelectedShippingId('')
+        setShippingMessage(data.error || 'Não foi possível calcular o frete.')
+        return
+      }
+      if (data.address) {
+        setCustomer((c) => ({
+          ...c,
+          address: c.address.trim() ? c.address : data.address!,
+        }))
+      }
+      const opts = data.options ?? []
+      setShippingOptions(opts)
+      setSelectedShippingId(opts[0]?.id ?? '')
+      if (opts.length === 0) {
+        setShippingMessage(
+          data.message ||
+            'Nenhuma transportadora disponível para este CEP. O frete será confirmado no WhatsApp.',
+        )
+      }
+    } catch {
+      setShippingMessage('Erro de conexão ao calcular o frete. Tente novamente.')
+    } finally {
+      setShippingLoading(false)
+    }
+  }
+
   async function checkout() {
     setCheckoutError('')
     if (customer.deliveryMode === 'entrega' && !customer.address.trim()) {
@@ -472,10 +543,17 @@ export default function Storefront({
       }
 
       const rebate = applied ? Math.round((subtotal * applied.percent) / 100) : 0
+      const cleanZip = customer.zip.replace(/\D/g, '')
+      const zipLabel =
+        cleanZip.length === 8 ? ` (CEP ${formatZipInput(cleanZip)})` : ''
       const deliveryLine =
         customer.deliveryMode === 'entrega'
-          ? `Entrega — ${customer.address.trim()}`
+          ? `Entrega — ${customer.address.trim()}${zipLabel}`
           : 'Retirada na loja'
+      const freightCost = selectedShipping ? selectedShipping.priceCents : 0
+      const freightSummary = selectedShipping
+        ? `${selectedShipping.name} — ${freightCost === 0 ? 'Grátis' : money(freightCost)} (${selectedShipping.deliveryDays} ${selectedShipping.deliveryDays === 1 ? 'dia útil' : 'dias úteis'})`
+        : null
 
       const messageParts = [
         `Olá, ${settings.storeName}! Gostaria de confirmar este pedido:`,
@@ -490,11 +568,17 @@ export default function Storefront({
         ...(applied
           ? [`Cupom ${applied.code} (${applied.percent}%): −${money(rebate)}`]
           : []),
-        `*Total estimado: ${money(subtotal - rebate)}*`,
+        ...(selectedShipping
+          ? [
+              `Frete (${selectedShipping.name}): ${freightCost === 0 ? 'Grátis' : money(freightCost)}`,
+            ]
+          : []),
+        `*Total estimado: ${money(Math.max(0, subtotal - rebate + freightCost))}*`,
         '',
         '*Dados do atendimento:*',
         ...(customer.name.trim() ? [`• Cliente: ${customer.name.trim()}`] : []),
         `• Recebimento: ${deliveryLine}`,
+        ...(freightSummary ? [`• Envio escolhido: ${freightSummary}`] : []),
         `• Pagamento preferido: ${customer.paymentMethod}`,
         ...(customer.notes.trim()
           ? [`• Observação: ${customer.notes.trim()}`]
@@ -509,6 +593,9 @@ export default function Storefront({
       setCoupon(null)
       setCouponInput('')
       setStatus('')
+      setShippingOptions([])
+      setSelectedShippingId('')
+      setShippingMessage('')
       setOrderSent(true)
       try {
         localStorage.removeItem('mi-sacola-v1')
@@ -1293,24 +1380,112 @@ export default function Storefront({
                 </div>
 
                 {customer.deliveryMode === 'entrega' && (
-                  <div>
-                    <label
-                      htmlFor="customer-address"
-                      className="block text-xs font-semibold text-muted"
-                    >
-                      Bairro / Endereço
-                    </label>
-                    <input
-                      id="customer-address"
-                      type="text"
-                      placeholder="Ex.: Setor Bueno, Goiânia"
-                      value={customer.address}
-                      onChange={(e) => {
-                        setCheckoutError('')
-                        setCustomer((c) => ({ ...c, address: e.target.value }))
-                      }}
-                      className="mt-1 min-h-10 w-full border border-line bg-white px-3 text-sm"
-                    />
+                  <div className="space-y-3">
+                    <div>
+                      <label
+                        htmlFor="customer-zip"
+                        className="block text-xs font-semibold text-muted"
+                      >
+                        CEP para calcular o frete
+                      </label>
+                      <div className="mt-1 flex gap-2">
+                        <input
+                          id="customer-zip"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={9}
+                          placeholder="00000-000"
+                          value={customer.zip}
+                          onChange={(e) => {
+                            const formatted = formatZipInput(e.target.value)
+                            setCustomer((c) => ({ ...c, zip: formatted }))
+                            if (formatted.replace(/\D/g, '').length === 8) {
+                              void calculateShipping(formatted)
+                            }
+                          }}
+                          className="min-h-10 min-w-0 flex-1 border border-line bg-white px-3 text-sm"
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            shippingLoading ||
+                            customer.zip.replace(/\D/g, '').length !== 8
+                          }
+                          onClick={() => void calculateShipping()}
+                          className="min-h-10 border border-clay px-3 text-xs font-bold hover:bg-rosewood disabled:text-muted"
+                        >
+                          {shippingLoading ? 'Calculando...' : 'Calcular'}
+                        </button>
+                      </div>
+                      {shippingMessage && (
+                        <p className="mt-1.5 text-xs text-muted">
+                          {shippingMessage}
+                        </p>
+                      )}
+                    </div>
+
+                    {shippingOptions.length > 0 && (
+                      <fieldset className="space-y-1.5">
+                        <legend className="text-xs font-semibold text-muted">
+                          Opções de envio
+                        </legend>
+                        {shippingOptions.map((opt) => {
+                          const active = opt.id === selectedShippingId
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => setSelectedShippingId(opt.id)}
+                              className={`flex w-full items-center justify-between gap-2 border px-3 py-2 text-left text-xs transition-colors ${
+                                active
+                                  ? 'border-clay bg-[#f4ece6] font-semibold'
+                                  : 'border-line bg-white hover:bg-ivory'
+                              }`}
+                            >
+                              <span>
+                                <span className="block text-sm text-ink">
+                                  {opt.name}
+                                </span>
+                                <span className="text-muted">
+                                  Em até {opt.deliveryDays}{' '}
+                                  {opt.deliveryDays === 1
+                                    ? 'dia útil'
+                                    : 'dias úteis'}
+                                </span>
+                              </span>
+                              <span className="shrink-0 text-sm font-bold text-ink">
+                                {opt.priceCents === 0 ? (
+                                  <span className="text-clay">Grátis</span>
+                                ) : (
+                                  money(opt.priceCents)
+                                )}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </fieldset>
+                    )}
+
+                    <div>
+                      <label
+                        htmlFor="customer-address"
+                        className="block text-xs font-semibold text-muted"
+                      >
+                        Endereço / Bairro / Número
+                      </label>
+                      <input
+                        id="customer-address"
+                        type="text"
+                        placeholder="Ex.: Rua 10, nº 120, Setor Bueno, Goiânia"
+                        value={customer.address}
+                        onChange={(e) => {
+                          setCheckoutError('')
+                          setCustomer((c) => ({ ...c, address: e.target.value }))
+                        }}
+                        className="mt-1 min-h-10 w-full border border-line bg-white px-3 text-sm"
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -1370,9 +1545,17 @@ export default function Storefront({
                     <dd>−{money(discount)}</dd>
                   </div>
                 )}
+                {selectedShipping && (
+                  <div className="flex justify-between">
+                    <dt>Frete ({selectedShipping.name})</dt>
+                    <dd>
+                      {shippingCents === 0 ? 'Grátis' : money(shippingCents)}
+                    </dd>
+                  </div>
+                )}
                 <div className="flex justify-between text-lg font-bold">
                   <dt>Total estimado</dt>
-                  <dd>{money(subtotal - discount)}</dd>
+                  <dd>{money(totalEstimated)}</dd>
                 </div>
               </dl>
 

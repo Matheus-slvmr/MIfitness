@@ -134,6 +134,9 @@ type DbSettingsRow = {
   hero_image_url: string
   logo_url: string
   checkout_note: string
+  origin_zip?: string | null
+  item_weight_grams?: number | null
+  free_shipping_min_cents?: number | null
 }
 
 function mapSettingsRow(row: DbSettingsRow): StoreSettings {
@@ -150,6 +153,11 @@ function mapSettingsRow(row: DbSettingsRow): StoreSettings {
     heroImageUrl: row.hero_image_url,
     logoUrl: row.logo_url,
     checkoutNote: row.checkout_note,
+    originZip: row.origin_zip ?? DEFAULT_SETTINGS.originZip,
+    itemWeightGrams: Number(row.item_weight_grams ?? DEFAULT_SETTINGS.itemWeightGrams),
+    freeShippingMinCents: Number(
+      row.free_shipping_min_cents ?? DEFAULT_SETTINGS.freeShippingMinCents,
+    ),
   }
 }
 
@@ -389,7 +397,8 @@ export async function getStoreSettings(): Promise<StoreSettings> {
     const [row] = await db.sql<DbSettingsRow>`
       SELECT store_name, whatsapp_number, instagram_handle, announcement_bar,
              hero_eyebrow, hero_title, hero_highlight, hero_subtitle, hero_badge,
-             hero_image_url, logo_url, checkout_note
+             hero_image_url, logo_url, checkout_note,
+             origin_zip, item_weight_grams, free_shipping_min_cents
       FROM store_settings
       WHERE id = 1
       LIMIT 1
@@ -398,7 +407,7 @@ export async function getStoreSettings(): Promise<StoreSettings> {
   }
 
   const store = await readLocalStore()
-  return store.settings
+  return { ...DEFAULT_SETTINGS, ...store.settings }
 }
 
 export async function updateStoreSettings(input: StoreSettings): Promise<StoreSettings> {
@@ -408,12 +417,14 @@ export async function updateStoreSettings(input: StoreSettings): Promise<StoreSe
       INSERT INTO store_settings (
         id, store_name, whatsapp_number, instagram_handle, announcement_bar,
         hero_eyebrow, hero_title, hero_highlight, hero_subtitle, hero_badge,
-        hero_image_url, logo_url, checkout_note, updated_at
+        hero_image_url, logo_url, checkout_note,
+        origin_zip, item_weight_grams, free_shipping_min_cents, updated_at
       ) VALUES (
         1, ${input.storeName}, ${input.whatsappNumber}, ${input.instagramHandle},
         ${input.announcementBar}, ${input.heroEyebrow}, ${input.heroTitle},
         ${input.heroHighlight}, ${input.heroSubtitle}, ${input.heroBadge},
-        ${input.heroImageUrl}, ${input.logoUrl}, ${input.checkoutNote}, NOW()
+        ${input.heroImageUrl}, ${input.logoUrl}, ${input.checkoutNote},
+        ${input.originZip}, ${input.itemWeightGrams}, ${input.freeShippingMinCents}, NOW()
       )
       ON CONFLICT (id) DO UPDATE SET
         store_name = EXCLUDED.store_name,
@@ -428,10 +439,14 @@ export async function updateStoreSettings(input: StoreSettings): Promise<StoreSe
         hero_image_url = EXCLUDED.hero_image_url,
         logo_url = EXCLUDED.logo_url,
         checkout_note = EXCLUDED.checkout_note,
+        origin_zip = EXCLUDED.origin_zip,
+        item_weight_grams = EXCLUDED.item_weight_grams,
+        free_shipping_min_cents = EXCLUDED.free_shipping_min_cents,
         updated_at = NOW()
       RETURNING store_name, whatsapp_number, instagram_handle, announcement_bar,
                 hero_eyebrow, hero_title, hero_highlight, hero_subtitle, hero_badge,
-                hero_image_url, logo_url, checkout_note
+                hero_image_url, logo_url, checkout_note,
+                origin_zip, item_weight_grams, free_shipping_min_cents
     `
     return mapSettingsRow(row)
   }

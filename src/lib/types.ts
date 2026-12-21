@@ -66,4 +66,16 @@ export type StoreSettings = {
   heroImageUrl: string
   logoUrl: string
   checkoutNote: string
+  originZip: string
+  itemWeightGrams: number
+  freeShippingMinCents: number
+}
+
+export type ShippingOption = {
+  id: string
+  name: string
+  company: string
+  priceCents: number
+  originalPriceCents: number
+  deliveryDays: number
 }

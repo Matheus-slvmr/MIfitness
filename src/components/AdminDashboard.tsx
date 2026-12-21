@@ -943,6 +943,80 @@ export default function AdminDashboard({
 
             <hr className="border-line" />
 
+            <div>
+              <h3 className="font-editorial text-xl">Frete e Envios (CEP)</h3>
+              <p className="mt-1 text-xs text-muted">
+                Usado no cálculo automático de frete por CEP (Melhor Envio ou
+                Frenet).
+              </p>
+              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label className="block text-sm font-semibold">
+                    CEP de origem da loja
+                  </label>
+                  <input
+                    value={settingsForm.originZip}
+                    onChange={(e) =>
+                      setSettingsForm((s) => ({
+                        ...s,
+                        originZip: e.target.value.replace(/\D/g, '').slice(0, 8),
+                      }))
+                    }
+                    placeholder="74000000"
+                    className="mt-1 min-h-11 w-full border border-line bg-ivory px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold">
+                    Peso médio por peça (g)
+                  </label>
+                  <input
+                    type="number"
+                    min={50}
+                    max={5000}
+                    value={settingsForm.itemWeightGrams}
+                    onChange={(e) =>
+                      setSettingsForm((s) => ({
+                        ...s,
+                        itemWeightGrams: Math.max(
+                          50,
+                          Number(e.target.value) || 300,
+                        ),
+                      }))
+                    }
+                    className="mt-1 min-h-11 w-full border border-line bg-ivory px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold">
+                    Frete grátis acima de (R$)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={Math.round((settingsForm.freeShippingMinCents || 0) / 100)}
+                    onChange={(e) =>
+                      setSettingsForm((s) => ({
+                        ...s,
+                        freeShippingMinCents: Math.max(
+                          0,
+                          Math.round((Number(e.target.value) || 0) * 100),
+                        ),
+                      }))
+                    }
+                    placeholder="0 = desativado"
+                    className="mt-1 min-h-11 w-full border border-line bg-ivory px-3 text-sm"
+                  />
+                  <p className="mt-1 text-xs text-muted">
+                    Deixe 0 para não oferecer frete grátis automático.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <hr className="border-line" />
+
             <div className="grid gap-6 sm:grid-cols-2">
               <div>
                 <label className="block text-sm font-semibold">

@@ -255,6 +255,14 @@ export async function saveSettingsAction(
     }
   }
 
+  const originZip = (input.originZip || '74000000').replace(/\D/g, '')
+  if (originZip.length !== 8) {
+    return {
+      ok: false,
+      error: 'Informe um CEP de origem válido com 8 dígitos (ex.: 74000000).',
+    }
+  }
+
   const clean: StoreSettings = {
     storeName: input.storeName.trim() || 'MI Fitness',
     whatsappNumber: whatsapp,
@@ -268,6 +276,15 @@ export async function saveSettingsAction(
     heroImageUrl: input.heroImageUrl.trim() || '/editorial/campanha.jpeg',
     logoUrl: input.logoUrl.trim() || '/editorial/logo.jpeg',
     checkoutNote: input.checkoutNote.trim(),
+    originZip,
+    itemWeightGrams: Math.max(
+      50,
+      Math.min(5000, Math.round(Number(input.itemWeightGrams) || 300)),
+    ),
+    freeShippingMinCents: Math.max(
+      0,
+      Math.round(Number(input.freeShippingMinCents) || 0),
+    ),
   }
 
   try {

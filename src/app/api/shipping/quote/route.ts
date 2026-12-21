@@ -1,0 +1,266 @@
+import { getStoreSettings } from '@/lib/db'
+import type { ShippingOption } from '@/lib/types'
+
+type QuoteBody = {
+  zip?: string
+  itemsCount?: number
+  subtotalCents?: number
+}
+
+type ViaCepResponse = {
+  erro?: boolean
+  logradouro?: string
+  bairro?: string
+  localidade?: string
+  uf?: string
+}
+
+async function lookupViaCep(zip: string): Promise<string | null> {
+  try {
+    const res = await fetch(`https://viacep.com.br/ws/${zip}/json/`, {
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as ViaCepResponse
+    if (data.erro) return null
+    const parts = [
+      data.logradouro,
+      data.bairro,
+      data.localidade && data.uf ? `${data.localidade}/${data.uf}` : data.localidade,
+    ].filter(Boolean)
+    return parts.length ? parts.join(', ') : null
+  } catch {
+    return null
+  }
+}
+
+async function quoteMelhorEnvio(params: {
+  token: string
+  originZip: string
+  destZip: string
+  weightKg: number
+  declaredValue: number
+}): Promise<ShippingOption[]> {
+  const baseUrl =
+    process.env.MELHOR_ENVIO_SANDBOX === 'true'
+      ? 'https://sandbox.melhorenvio.com.br'
+      : 'https://melhorenvio.com.br'
+
+  const res = await fetch(`${baseUrl}/api/v2/me/shipment/calculate`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+      'User-Agent': 'MI Fitness (contato@mifitnesswear.com.br)',
+    },
+    body: JSON.stringify({
+      from: { postal_code: params.originZip },
+      to: { postal_code: params.destZip },
+      package: {
+        height: 6,
+        width: 24,
+        length: 30,
+        weight: Math.max(0.1, Number(params.weightKg.toFixed(2))),
+      },
+      options: {
+        insurance_value: Math.max(1, Number(params.declaredValue.toFixed(2))),
+        receipt: false,
+        own_hand: false,
+      },
+    }),
+    signal: AbortSignal.timeout(10000),
+  })
+
+  if (!res.ok) {
+    throw new Error(`Melhor Envio retornou status ${res.status}`)
+  }
+
+  const raw = (await res.json()) as Array<{
+    id?: number | string
+    name?: string
+    price?: string | number
+    custom_price?: string | number
+    delivery_time?: number
+    custom_delivery_time?: number
+    error?: string
+    company?: { name?: string }
+  }>
+
+  if (!Array.isArray(raw)) return []
+
+  const options: ShippingOption[] = []
+  for (const item of raw) {
+    if (item.error) continue
+    const priceNum = Number(item.custom_price ?? item.price)
+    if (!Number.isFinite(priceNum) || priceNum <= 0) continue
+    const company = item.company?.name?.trim() || 'Transportadora'
+    const serviceName = item.name?.trim() || 'Envio'
+    const displayName = serviceName.toLowerCase().includes(company.toLowerCase())
+      ? serviceName
+      : `${company} ${serviceName}`
+    const priceCents = Math.round(priceNum * 100)
+    options.push({
+      id: `me-${item.id ?? displayName}`,
+      name: displayName,
+      company,
+      priceCents,
+      originalPriceCents: priceCents,
+      deliveryDays: Number(item.custom_delivery_time ?? item.delivery_time ?? 5),
+    })
+  }
+
+  return options.sort((a, b) => a.priceCents - b.priceCents).slice(0, 6)
+}
+
+async function quoteFrenet(params: {
+  token: string
+  originZip: string
+  destZip: string
+  weightKg: number
+  declaredValue: number
+}): Promise<ShippingOption[]> {
+  const res = await fetch('https://api.frenet.com.br/shipping/quote', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      token: params.token,
+    },
+    body: JSON.stringify({
+      SellerCEP: params.originZip,
+      RecipientCEP: params.destZip,
+      ShipmentInvoiceValue: Math.max(1, Number(params.declaredValue.toFixed(2))),
+      ShippingServiceCode: null,
+      ShippingItemArray: [
+        {
+          Height: 6,
+          Length: 30,
+          Quantity: 1,
+          Weight: Math.max(0.1, Number(params.weightKg.toFixed(2))),
+          Width: 24,
+        },
+      ],
+      RecipientCountry: 'BR',
+    }),
+    signal: AbortSignal.timeout(10000),
+  })
+
+  if (!res.ok) {
+    throw new Error(`Frenet retornou status ${res.status}`)
+  }
+
+  const data = (await res.json()) as {
+    ShippingSevicesArray?: Array<{
+      Carrier?: string
+      ServiceCode?: string
+      ServiceDescription?: string
+      ShippingPrice?: string | number
+      DeliveryTime?: string | number
+      Error?: boolean
+    }>
+  }
+
+  const list = data.ShippingSevicesArray ?? []
+  const options: ShippingOption[] = []
+  for (const item of list) {
+    if (item.Error) continue
+    const priceNum = Number(String(item.ShippingPrice ?? '').replace(',', '.'))
+    if (!Number.isFinite(priceNum) || priceNum <= 0) continue
+    const company = item.Carrier?.trim() || 'Transportadora'
+    const desc = item.ServiceDescription?.trim() || 'Envio'
+    const displayName = desc.toLowerCase().includes(company.toLowerCase())
+      ? desc
+      : `${company} ${desc}`
+    const priceCents = Math.round(priceNum * 100)
+    options.push({
+      id: `fr-${item.ServiceCode ?? displayName}`,
+      name: displayName,
+      company,
+      priceCents,
+      originalPriceCents: priceCents,
+      deliveryDays: Math.max(1, Number(item.DeliveryTime) || 5),
+    })
+  }
+
+  return options.sort((a, b) => a.priceCents - b.priceCents).slice(0, 6)
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as QuoteBody
+    const destZip = String(body.zip ?? '').replace(/\D/g, '')
+    if (destZip.length !== 8) {
+      return Response.json(
+        { error: 'Informe um CEP válido com 8 dígitos.' },
+        { status: 400 },
+      )
+    }
+
+    const itemsCount = Math.max(1, Math.min(50, Math.floor(Number(body.itemsCount) || 1)))
+    const subtotalCents = Math.max(0, Math.round(Number(body.subtotalCents) || 0))
+
+    const [settings, address] = await Promise.all([
+      getStoreSettings(),
+      lookupViaCep(destZip),
+    ])
+
+    const originZip = (settings.originZip || '74000000').replace(/\D/g, '')
+    const weightKg = (itemsCount * (settings.itemWeightGrams || 300)) / 1000
+    const declaredValue = subtotalCents / 100
+
+    const melhorEnvioToken = process.env.MELHOR_ENVIO_TOKEN?.trim()
+    const frenetToken = process.env.FRENET_TOKEN?.trim()
+
+    if (!melhorEnvioToken && !frenetToken) {
+      return Response.json({
+        address,
+        options: [],
+        providerConfigured: false,
+        message:
+          'Cálculo automático aguardando configuração do token (Melhor Envio ou Frenet). O frete será confirmado no WhatsApp.',
+      })
+    }
+
+    const rawOptions = melhorEnvioToken
+      ? await quoteMelhorEnvio({
+          token: melhorEnvioToken,
+          originZip,
+          destZip,
+          weightKg,
+          declaredValue,
+        })
+      : await quoteFrenet({
+          token: frenetToken!,
+          originZip,
+          destZip,
+          weightKg,
+          declaredValue,
+        })
+
+    const freeShippingUnlocked =
+      settings.freeShippingMinCents > 0 &&
+      subtotalCents >= settings.freeShippingMinCents
+
+    const options = rawOptions.map((opt, idx) =>
+      freeShippingUnlocked && idx === 0 ? { ...opt, priceCents: 0 } : opt,
+    )
+
+    return Response.json({
+      address,
+      options,
+      providerConfigured: true,
+      freeShippingUnlocked,
+    })
+  } catch (error) {
+    return Response.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Não foi possível calcular o frete agora.',
+      },
+      { status: 500 },
+    )
+  }
+}
