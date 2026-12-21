@@ -165,11 +165,13 @@ function Modal({
   title,
   onClose,
   children,
+  footer,
   drawer = false,
 }: {
   title: string
   onClose: () => void
   children: ReactNode
+  footer?: ReactNode
   drawer?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -196,13 +198,13 @@ function Modal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
-      className={`fixed max-h-none max-w-none overflow-y-auto bg-ivory text-ink shadow-xl backdrop:bg-[#30201b]/45 ${
+      className={`fixed overflow-hidden bg-ivory p-0 text-ink shadow-xl backdrop:bg-[#30201b]/45 open:flex open:flex-col ${
         drawer
-          ? 'inset-y-0 right-0 left-auto m-0 h-dvh w-full sm:max-w-[490px]'
-          : 'inset-0 m-auto max-h-[90dvh] w-[min(92vw,760px)]'
+          ? 'inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-none sm:max-w-[490px]'
+          : 'inset-0 m-0 h-dvh max-h-dvh w-full max-w-none sm:m-auto sm:h-auto sm:max-h-[90dvh] sm:w-[min(92vw,780px)]'
       }`}
     >
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-line bg-ivory px-3 py-2 sm:px-5">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-ivory px-3 py-2.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
@@ -225,7 +227,14 @@ function Modal({
           <Icon name="close" />
         </button>
       </div>
-      {children}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {children}
+      </div>
+      {footer && (
+        <div className="shrink-0 border-t border-line bg-ivory px-4 py-3 sm:px-6">
+          {footer}
+        </div>
+      )}
     </dialog>
   )
 }
@@ -941,15 +950,42 @@ export default function Storefront({
       )}
 
       {modal === 'product' && selected && (
-        <Modal key="product" title={selected.name} onClose={closeModal}>
-          <div className="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
+        <Modal
+          key="product"
+          title={selected.name}
+          onClose={closeModal}
+          footer={
+            <div className="flex items-center gap-3">
+              <div className="shrink-0">
+                <p className="text-xs text-muted">Preço</p>
+                <p className="text-base font-bold">
+                  {money(effectivePrice(selected))}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={!size || !selectedColor}
+                className={`${primary} flex-1`}
+                onClick={() => {
+                  setOrderSent(false)
+                  changeQty(selected.id, selectedColor, size, 1)
+                  setModal('cart')
+                }}
+              >
+                <Icon name="bag" />{' '}
+                {size ? 'Adicionar à sacola' : 'Escolha o tamanho'}
+              </button>
+            </div>
+          }
+        >
+          <div className="grid gap-5 p-4 sm:grid-cols-2 sm:p-6">
             <div>
-              <div className="relative aspect-[3/4] w-full overflow-hidden bg-rosewood">
+              <div className="relative mx-auto aspect-[3/4] max-h-[46dvh] w-full overflow-hidden rounded-sm bg-[#f3ece6] sm:max-h-none">
                 <Picture
                   key={selectedPhotoSet.list[photo]?.url ?? 'fallback'}
                   photo={selectedPhotoSet.list[photo]}
-                  sizes="(max-width: 639px) 85vw, 350px"
-                  className="object-[50%_18%]"
+                  sizes="(max-width: 639px) 90vw, 360px"
+                  className="object-top"
                 />
                 {selectedColors.length > 1 &&
                   selectedColor &&
@@ -961,18 +997,19 @@ export default function Storefront({
                   )}
               </div>
               {selectedPhotoSet.list.length > 1 && (
-                <div className="mt-2 flex flex-wrap gap-2">
+                <div className="mt-2.5 flex flex-wrap justify-center gap-2 sm:justify-start">
                   {selectedPhotoSet.list.map((image, i) => (
                     <button
                       key={`${image.url}-${i}`}
+                      type="button"
                       aria-pressed={photo === i}
                       aria-label={`Ver foto ${i + 1}`}
-                      className={`relative size-12 overflow-hidden border-2 ${
+                      className={`relative size-14 overflow-hidden border-2 ${
                         photo === i ? 'border-clay' : 'border-transparent'
                       }`}
                       onClick={() => setPhoto(i)}
                     >
-                      <Picture photo={image} sizes="48px" />
+                      <Picture photo={image} sizes="56px" className="object-top" />
                     </button>
                   ))}
                 </div>
@@ -1062,6 +1099,7 @@ export default function Storefront({
                     return (
                       <button
                         key={`${v.color ?? 'all'}-${v.size}`}
+                        type="button"
                         disabled={unavailable}
                         aria-pressed={v.size === size}
                         className={`min-h-11 min-w-11 border px-3 text-sm font-semibold disabled:line-through ${
@@ -1077,18 +1115,7 @@ export default function Storefront({
                   })}
                 </div>
               </fieldset>
-              <button
-                disabled={!size || !selectedColor}
-                className={`${primary} w-full`}
-                onClick={() => {
-                  setOrderSent(false)
-                  changeQty(selected.id, selectedColor, size, 1)
-                  setModal('cart')
-                }}
-              >
-                <Icon name="bag" /> Adicionar à sacola
-              </button>
-              <p className="text-sm text-muted">
+              <p className="text-xs text-muted">
                 A loja confirma estoque, pagamento e entrega pelo WhatsApp.
               </p>
             </div>
