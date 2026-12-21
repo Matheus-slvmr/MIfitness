@@ -238,6 +238,7 @@ export default function Storefront({
   )
   const [status, setStatus] = useState('')
   const [checkoutError, setCheckoutError] = useState('')
+  const [orderSent, setOrderSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const bagButton = useRef<HTMLButtonElement>(null)
 
@@ -479,6 +480,16 @@ export default function Storefront({
 
       const url = `${whatsappUrl}?text=${encodeURIComponent(messageParts.join('\n'))}`
       const opened = window.open(url, '_blank', 'noopener,noreferrer')
+      setCart([])
+      setCoupon(null)
+      setCouponInput('')
+      setStatus('')
+      setOrderSent(true)
+      try {
+        localStorage.removeItem('mi-sacola-v1')
+      } catch {
+        /* Storage is optional. */
+      }
       if (!opened) {
         window.location.assign(url)
       }
@@ -1049,6 +1060,7 @@ export default function Storefront({
                 disabled={!size || !selectedColor}
                 className={`${primary} w-full`}
                 onClick={() => {
+                  setOrderSent(false)
                   changeQty(selected.id, selectedColor, size, 1)
                   setModal('cart')
                 }}
@@ -1338,9 +1350,25 @@ export default function Storefront({
             </div>
           ) : (
             <div className="grid justify-items-center gap-4 px-6 py-14 text-center">
-              <Icon name="bag" size={34} />
-              <p>Sua sacola está vazia.</p>
-              <button className={primary} onClick={closeModal}>
+              <Icon name={orderSent ? 'chat' : 'bag'} size={34} />
+              <p className="font-semibold">
+                {orderSent
+                  ? 'Pedido enviado para o WhatsApp!'
+                  : 'Sua sacola está vazia.'}
+              </p>
+              {orderSent && (
+                <p className="max-w-xs text-sm text-muted">
+                  Sua sacola foi limpa. Agora é só concluir o atendimento com a
+                  loja no WhatsApp.
+                </p>
+              )}
+              <button
+                className={primary}
+                onClick={() => {
+                  setOrderSent(false)
+                  closeModal()
+                }}
+              >
                 Continuar comprando
               </button>
             </div>
