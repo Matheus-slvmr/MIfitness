@@ -395,10 +395,7 @@ export async function getStoreSettings(): Promise<StoreSettings> {
   if (hasNetlifyDatabase()) {
     const db = getNetlifyDb()
     const [row] = await db.sql<DbSettingsRow>`
-      SELECT store_name, whatsapp_number, instagram_handle, announcement_bar,
-             hero_eyebrow, hero_title, hero_highlight, hero_subtitle, hero_badge,
-             hero_image_url, logo_url, checkout_note,
-             origin_zip, item_weight_grams, free_shipping_min_cents
+      SELECT *
       FROM store_settings
       WHERE id = 1
       LIMIT 1
