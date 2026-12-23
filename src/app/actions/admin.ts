@@ -255,7 +255,7 @@ export async function saveSettingsAction(
     }
   }
 
-  const originZip = (input.originZip || '76680000').replace(/\D/g, '')
+  const originZip = (input.originZip || '76680970').replace(/\D/g, '')
   if (originZip.length !== 8) {
     return {
       ok: false,

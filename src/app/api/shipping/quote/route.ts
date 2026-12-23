@@ -266,8 +266,11 @@ export async function POST(request: Request) {
         ]
       : []
 
-    const rawOriginZip = (settings.originZip || '76680000').replace(/\D/g, '')
-    const originZip = rawOriginZip === '74000000' ? '76680000' : rawOriginZip
+    const rawOriginZip = (settings.originZip || '76680970').replace(/\D/g, '')
+    const originZip =
+      rawOriginZip === '74000000' || rawOriginZip === '76680000'
+        ? '76680970'
+        : rawOriginZip
     const unitWeightKg = (settings.itemWeightGrams || 300) / 1000
     const weightKg = itemsCount * unitWeightKg
     const declaredValue = subtotalCents / 100
