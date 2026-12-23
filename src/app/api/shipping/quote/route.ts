@@ -69,13 +69,19 @@ async function quoteMelhorEnvio(params: {
   token: string
   originZip: string
   destZip: string
-  weightKg: number
+  unitWeightKg: number
+  itemsCount: number
   declaredValue: number
 }): Promise<ShippingOption[]> {
   const baseUrl =
     process.env.MELHOR_ENVIO_SANDBOX === 'true'
       ? 'https://sandbox.melhorenvio.com.br'
       : 'https://melhorenvio.com.br'
+
+  const unitInsurance = Math.max(
+    1,
+    Number((params.declaredValue / Math.max(1, params.itemsCount)).toFixed(2)),
+  )
 
   const res = await fetch(`${baseUrl}/api/v2/me/shipment/calculate`, {
     method: 'POST',
@@ -88,14 +94,18 @@ async function quoteMelhorEnvio(params: {
     body: JSON.stringify({
       from: { postal_code: params.originZip },
       to: { postal_code: params.destZip },
-      package: {
-        height: 6,
-        width: 24,
-        length: 30,
-        weight: Math.max(0.1, Number(params.weightKg.toFixed(2))),
-      },
+      products: [
+        {
+          id: 'mi-fitness-item',
+          width: 22,
+          height: 4,
+          length: 28,
+          weight: Math.max(0.1, Number(params.unitWeightKg.toFixed(2))),
+          insurance_value: unitInsurance,
+          quantity: params.itemsCount,
+        },
+      ],
       options: {
-        insurance_value: Math.max(1, Number(params.declaredValue.toFixed(2))),
         receipt: false,
         own_hand: false,
       },
@@ -104,7 +114,10 @@ async function quoteMelhorEnvio(params: {
   })
 
   if (!res.ok) {
-    throw new Error(`Melhor Envio retornou status ${res.status}`)
+    const errText = await res.text().catch(() => '')
+    throw new Error(
+      `Melhor Envio retornou status ${res.status}${errText ? `: ${errText.slice(0, 180)}` : ''}`,
+    )
   }
 
   const raw = (await res.json()) as Array<{
@@ -253,8 +266,10 @@ export async function POST(request: Request) {
         ]
       : []
 
-    const originZip = (settings.originZip || '76680000').replace(/\D/g, '')
-    const weightKg = (itemsCount * (settings.itemWeightGrams || 300)) / 1000
+    const rawOriginZip = (settings.originZip || '76680000').replace(/\D/g, '')
+    const originZip = rawOriginZip === '74000000' ? '76680000' : rawOriginZip
+    const unitWeightKg = (settings.itemWeightGrams || 300) / 1000
+    const weightKg = itemsCount * unitWeightKg
     const declaredValue = subtotalCents / 100
 
     const melhorEnvioToken = process.env.MELHOR_ENVIO_TOKEN?.trim()
@@ -279,7 +294,8 @@ export async function POST(request: Request) {
             token: melhorEnvioToken,
             originZip,
             destZip,
-            weightKg,
+            unitWeightKg,
+            itemsCount,
             declaredValue,
           })
         : await quoteFrenet({
